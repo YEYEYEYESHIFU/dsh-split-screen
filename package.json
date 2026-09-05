@@ -1,0 +1,48 @@
+{
+  "name": "dsh-split-view",
+  "version": "0.1.1",
+  "description": "Native-looking split-screen workspace for the DeepSeek Harness Web GUI: conversations render with the stock DeepSeek UI inside beautiful rounded panes that support horizontal and vertical splits, divider resizing, and drag-to-split with live drop previews.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "react": "^18.0.0",
+    "@deepseek-ai/dsh-client-runtime": "*",
+    "@deepseek-ai/dsh-client-locale": "*",
+    "@deepseek-ai/dsh-client-ui-primitives": "*"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "split-view",
+    "multi-pane",
+    "mission-control"
+  ],
+  "author": "Hermes",
+  "license": "MIT"
+}
