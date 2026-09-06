@@ -1,86 +1,72 @@
-# dsh-split-view
+# dsh-split-screen
 
-Native split-screen workspace for the DeepSeek Harness web GUI — the stock
-DeepSeek conversation UI, divided into rounded sub-screens, with the **stock
-left sidebar kept exactly as-is**.
+Split-screen workspace for the DeepSeek Harness web GUI — chat with several
+agents side by side, in panes that look and behave exactly like the stock
+DeepSeek conversation.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|------|--------|
+| **Alt+T** | Toggle the focused pane between the full composer and the compact TUI line |
+| **Alt+Shift+← / → / ↑ / ↓** | Move keyboard focus to the neighboring pane |
+
+Everything else is mouse-driven and works exactly like the stock DeepSeek UI.
 
 ## What it does
 
-- **Fully built-in, zero chrome**: there is no split-view button, no top bar,
-  and no enter/exit mode — the split canvas simply *is* the conversation area.
-  A single pane renders without any card chrome, so one conversation looks
-  exactly like the stock view; drag a conversation onto it to split.
-- **Real sidebar stays exactly the same**: the plugin ships **no sidebar of
-  its own**. The original DeepSeek sidebar (New Session, search, the grouped
-  conversation list) remains fully visible, interactive, and resizable.
-  Clicking a conversation there swaps it into the **focused pane**; the
-  sidebar is the single source of truth.
-- **Drag from the sidebar to split**: drag a conversation from the real
-  sidebar onto a pane edge — a translucent ghost previews the split position
-  live (left / right / top / bottom edges split; the center moves the pane).
-  Releasing performs the split exactly where previewed.
-- **Native look**: each pane renders the conversation with the same CSS rules,
-  primitives (`MarkdownText`, `DisclosureRow`), and theme variables as the
-  main DeepSeek conversation — user bubbles, Think rows, tool rows, the
-  "Deep diving…" shimmer, and the rounded composer card all match the stock
-  UI in both light and dark mode.
-- **Horizontal + vertical splits**: panes live in a recursive split tree.
-  Split any pane right (⟎) or down (⟏) from its header, producing nested
-  mixes of side-by-side and stacked panes.
-- **Rounded panes + dividers**: every pane is a rounded rectangle
-  (`14px` radius, hairline border, soft shadow, focus ring in DeepSeek blue).
-  Thin dividers between siblings are draggable and clamp to pane minimums.
-- **Live conversations**: panes stage real sessions through the sessions
-  service (history window + live event stream), so you can read, stream,
-  and send messages (Enter to send, Shift+Enter for newline, `/commands`,
-  Stop while running) in every pane simultaneously.
-- **Persistence**: the split tree survives reloads via `localStorage`
-  (`dsh.split-view.tree.v1`).
+- **Always on** — the split workspace simply *is* the conversation area: no
+  button to press, no mode to enter or exit. One conversation renders without
+  any extra chrome and looks exactly like the stock view.
+- **Split any pane** — drag a conversation from the DeepSeek sidebar onto a
+  pane edge (left / right / top / bottom) to split it there, or drop it in
+  the center to swap that pane's conversation. A translucent ghost previews
+  the split position while you drag.
+- **Native look, light & dark** — panes render with the stock DeepSeek
+  styles, theme variables and primitives: user bubbles, Think rows, tool
+  rows, the streaming shimmer, the rounded composer card.
+- **Fully interactive panes** — every pane is a live session: streaming
+  responses, Enter to send, Shift+Enter for newline, /commands, Stop while
+  running, queued messages, todos, and image paste & drag-drop attachments.
+- **Two composer styles** — a full composer, or a compact terminal-style
+  TUI line with the same width and button positions (Alt+T).
+- **Neat by default** — queued messages, todos and the stats line share the
+  exact width of the input box; the stats line scrolls to reveal overflow.
+- **Persists** — the split layout survives page reloads.
 
-## Using it
+## Getting started
 
-1. The split workspace is open by default — no button to enter.
-2. Snapshot the single view with the **Exit** button in the split header
-   (`Esc` also works); the native conversation shows.
-3. Reopen it with the split button in the sidebar foot.
-4. Click a conversation in the ordinary DeepSeek sidebar to load it into the
-   focused pane.
-5. Drag a conversation from the sidebar (or a pane header):
-   - drop near a pane **edge** → split that pane in that direction;
-   - drop in the **center** → move/replace focus;
-   - drop on the empty canvas → first pane.
-6. Use a pane header's ⟎ / ⟏ buttons to split, or ✕ to close a pane.
+1. Install the plugin and restart `dsh web` — the split workspace is on
+   immediately. With a single conversation open you just see the stock view.
+2. Drag a conversation from the sidebar onto a pane edge to split.
+3. Click a conversation in the sidebar to load it into the focused pane.
+4. Use the pane header's split buttons (⬎ / ⬏) for more panes, ✕ to close,
+   and drag the dividers between panes to resize.
+5. Press **Alt+T** to try the compact TUI composer.
 
 ## Install
 
 ```bash
-dsh plugin --profile web add file:D:/Hermes/dsh-split-view
-# or list "dsh-split-view": "file:D:/Hermes/dsh-split-view" in the profile
-# package.json dependencies and dsh.profile.bundles, then restart dsh web.
+dsh plugin --profile web add dsh-split-screen
 ```
 
-## Architecture notes
+then restart `dsh web`.
 
-- Client-only plugin (`lib/client.js`, module-loader bundle, plain JS +
-  `React.createElement`); the host half is an empty loader entry.
+## How it works
+
+- Client-only plugin: the host half is an empty loader entry; everything
+  runs in the browser on public service surfaces (`sessions`, `slots`,
+  `conversation`), plus a small per-session staging bridge (`session.open()`).
+- Panes stage real sessions through the sessions service (history window +
+  live event stream), so every pane is a first-class conversation.
 - Injects: `@deepseek-ai/dsh-client-runtime`, `@deepseek-ai/dsh-client-locale`,
   `@deepseek-ai/dsh-client-ui-primitives`.
-- Slot used: `shell.overlay` (the split canvas, constrained to the
-  conversation column via the `data-conversation-scroll` anchor). The stock
-  `sidebar` column is deliberately left untouched (no custom rail), so New
-  Session, search, and the real session list stay native; the only addition is
-  a small reopen button in `sidebar.footer.action`.
-- The focused pane follows the native sidebar's active session
-  (`ctx.sessions.list` → `current`), which is how click-to-swap works. Drop
-  targets read the native sidebar rows' `text/plain` session id to split.
-- `session.open()` on non-current sessions is the documented v1 internal
-  bridge (see multiple-chat-panels' FUTURE_UPSTREAM.md for the upstream
-  proposal); everything else rides public service surfaces.
+- The stock DeepSeek sidebar is deliberately untouched — it stays the single
+  source of truth for conversations.
 - Transcripts reuse the ui-conversation CSS module rules (copied verbatim
-  under `dsv-` class names) so an upgrade of the harness cannot silently
-  break the look — the plugin ships its own copy of the needed rules.
+  under `dsv-` class names) so a harness upgrade cannot silently break
+  the look.
 
 ## License
 
 MIT
-

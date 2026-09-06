@@ -1,5 +1,5 @@
-# dsh-split-view bundle patch: mounts the split-view workspace client into any
+# dsh-split-screen bundle patch: mounts the split-screen workspace client into any
 # DSH web profile that lists this package in `dsh.profile.bundles`.
 - insert:
-    - id: split-view
-      name: 'dsh-split-view'
+    - id: split-screen
+      name: 'dsh-split-screen'

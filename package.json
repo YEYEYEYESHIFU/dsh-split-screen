@@ -1,7 +1,7 @@
 {
-  "name": "dsh-split-view",
-  "version": "0.1.1",
-  "description": "Native-looking split-screen workspace for the DeepSeek Harness Web GUI: conversations render with the stock DeepSeek UI inside beautiful rounded panes that support horizontal and vertical splits, divider resizing, and drag-to-split with live drop previews.",
+  "name": "dsh-split-screen",
+  "version": "1.0.0",
+  "description": "Split-screen workspace for the DeepSeek Harness web GUI — chat with several agents side by side in native-looking panes.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -39,10 +39,15 @@
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
-    "split-view",
+    "split-screen",
     "multi-pane",
+    "tui",
     "mission-control"
   ],
   "author": "Hermes",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YEYEYEYESHIFU/dsh-split-screen.git"
+  }
 }
