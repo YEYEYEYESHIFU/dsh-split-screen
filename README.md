@@ -44,6 +44,17 @@ Everything else is mouse-driven and works exactly like the stock DeepSeek UI.
    and drag the dividers between panes to resize.
 5. Press **Alt+T** to try the compact TUI composer.
 
+## Recommended companions
+
+- **[dsh-session-hotkeys](https://github.com/YEYEYEYESHIFU/dsh-session-hotkeys)** —
+  keyboard-first control for the DeepSeek Harness: `Esc` returns focus to the
+  conversation, `Alt+Enter` steers or queues while an agent runs, the model
+  picker is keyboard-reachable, and every shortcut is rebindable in a visual
+  panel. Works great inside split-screen panes.
+- **[dsh-result-only-view](https://github.com/YEYEYEYESHIFU/dsh-result-only-view)** —
+  a compact results-only reading mode for running sessions: less visual
+  noise while several agents work side by side in your panes.
+
 ## Install
 
 ```bash
