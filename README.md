@@ -12,6 +12,8 @@ DeepSeek conversation.
 | **Alt+Shift+← / → / ↑ / ↓** | Move keyboard focus to the neighboring pane |
 
 Everything else is mouse-driven and works exactly like the stock DeepSeek UI.
+On macOS the same chords run with **⌥ Option** in place of Alt (Option+T,
+Option+Shift+Arrows).
 
 ## What it does
 
@@ -28,10 +30,32 @@ Everything else is mouse-driven and works exactly like the stock DeepSeek UI.
 - **Fully interactive panes** — every pane is a live session: streaming
   responses, Enter to send, Shift+Enter for newline, /commands, Stop while
   running, queued messages, todos, and image paste & drag-drop attachments.
+- **Questions and approvals land in the pane** — when an agent calls
+  `ask_user_question` (or a plan review / approval prompt opens), the pane's
+  composer is taken over by the native question card, exactly like the stock
+  view: options, multi-select, free-text answers, Skip and Cancel all work in
+  place. The pending interaction is read from the same `uiSession` source the
+  stock conversation uses, so every pane answers its own session's request.
+- **Every view tab works inside the pane** — Chat, Trajectory and any plugin
+  view (for example the `dsh-context` Context dashboard) switch in place, with
+  the view's own detail slots (`conversation.trajectory.images`, inspect
+  panes) routed into that pane. The roster is read from the slot ledger, so a
+  view registered after the pane mounted still shows up. On a **brand-new
+  session** the stock header hides itself until the first message — the view
+  tabs come back with it.
 - **Two composer styles** — a full composer, or a compact terminal-style
-  TUI line with the same width and button positions (Alt+T).
-- **Neat by default** — queued messages, todos and the stats line share the
-  exact width of the input box; the stats line scrolls to reveal overflow.
+  TUI line with the same width and button positions (Alt+T). The TUI line
+  carries the composer card's **own type scale**: its font size and line height
+  are measured from the live card (`--dsh-content-font-size` and the matching
+  line height, 14px/24px by default) instead of inheriting the pane's 16px, its
+  left inset matches the card's 14px text inset, and its caret uses the stock
+  token — so Alt+T swaps the input without changing the reader's typography.
+- **Neat by default** — queued messages keep the stock dock geometry: the
+  queued-messages panel is `card − 48px` wide (minus its own 8px inset, as
+  `QueueDock.module.css` defines it) and centered on the input card it merges
+  into, so the queue, the todo strip and the stats line all share the exact
+  width of the input box. The card geometry is measured from the live
+  composer editor (dsh 0.1.5 renders it as a Lexical `contenteditable`).
 - **Persists** — the split layout survives page reloads.
 
 ## Getting started
@@ -70,13 +94,22 @@ then restart `dsh web`.
   `conversation`), plus a small per-session staging bridge (`session.open()`).
 - Panes stage real sessions through the sessions service (history window +
   live event stream), so every pane is a first-class conversation.
-- Injects: `@deepseek-ai/dsh-client-runtime`, `@deepseek-ai/dsh-client-locale`,
+- Injects: `@deepseek-ai/dsh-client-ui-layout` (owner of the `shell.overlay`
+  slot the workspace mounts into), `@deepseek-ai/dsh-client-locale`,
   `@deepseek-ai/dsh-client-ui-primitives`.
 - The stock DeepSeek sidebar is deliberately untouched — it stays the single
   source of truth for conversations.
 - Transcripts reuse the ui-conversation CSS module rules (copied verbatim
   under `dsv-` class names) so a harness upgrade cannot silently break
   the look.
+
+## Compatibility
+
+- Requires **DSH 0.1.5 or newer** (verified end-to-end on
+  `@deepseek-ai/dsh@0.1.5-rc.2`, Windows). The pane composer re-hosts the
+  0.1.5 Lexical editor's slot entries and reads the `uiSession` service
+  (introduced by the 0.1.5 client split) for in-pane question / approval
+  cards, so the plugin does not run on 0.1.1-rc.2 or earlier cores.
 
 ## License
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-split-screen",
-  "version": "1.1.0",
+  "version": "1.2.6",
   "description": "Split-screen workspace for the DeepSeek Harness web GUI — chat with several agents side by side in native-looking panes.",
   "type": "module",
   "main": "lib/index.js",
@@ -14,7 +14,8 @@
     "lib/client.js",
     "cordis.patch.yml",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "dsh": {
     "bundle": {
@@ -23,7 +24,7 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-primitives"
       ]
@@ -31,9 +32,9 @@
   },
   "peerDependencies": {
     "react": "^18.0.0",
-    "@deepseek-ai/dsh-client-runtime": "*",
     "@deepseek-ai/dsh-client-locale": "*",
-    "@deepseek-ai/dsh-client-ui-primitives": "*"
+    "@deepseek-ai/dsh-client-ui-primitives": "*",
+    "@deepseek-ai/dsh-client-ui-layout": "*"
   },
   "keywords": [
     "dsh",
