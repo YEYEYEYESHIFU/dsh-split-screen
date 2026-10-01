@@ -105,11 +105,31 @@ then restart `dsh web`.
 
 ## Compatibility
 
-- Requires **DSH 0.1.5 or newer** (verified end-to-end on
-  `@deepseek-ai/dsh@0.1.5-rc.2`, Windows). The pane composer re-hosts the
-  0.1.5 Lexical editor's slot entries and reads the `uiSession` service
-  (introduced by the 0.1.5 client split) for in-pane question / approval
-  cards, so the plugin does not run on 0.1.1-rc.2 or earlier cores.
+- Requires **DSH 0.1.5 or newer**. Verified end-to-end on Windows against
+  `@deepseek-ai/dsh@0.1.5-rc.2`, on `@deepseek-ai/dsh@0.2.0-rc.2` under
+  `dsh web`, and on the 0.2.0 desktop composition (same client, desktop profile
+  bundles + patch layer).
+- **0.2.0 support** (this release). The 0.2.0 client split the standard source
+  kit in two, and the plugin now assembles both halves the way the renderer
+  does:
+  - session faces come from a retained `SessionReference`
+    (`sessions.retain(id, { source })` + `uiSession.bindingSource(reference)`),
+    which the plugin holds for each pane's lifetime;
+  - the global/root faces (`useSessions`, `useSessionStatus`,
+    `useSessionRetainInfo`, `useResource`, `useWorkspaces`, `usePanelInfo`)
+    are harvested from the plugin's own root-scoped `shell.overlay` seat,
+    where the renderer materializes them — including anything a third-party
+    plugin contributed through `slots.provideRoot`;
+  - the Chat node seat's contextual injected hooks (`useDisclosure`,
+    `useTurnData`) are bound per render from the `hookContext` the stock
+    ChatView passes through `renderSlot`.
+  A pane therefore needs nothing private from the renderer, and it is never
+  suppressed: if its session faces are not ready it renders its own built-in
+  transcript and composer for that pane instead.
+- The pane composer re-hosts the Lexical editor slot entries and reads the
+  `uiSession` service (introduced by the 0.1.5 client split) for in-pane
+  question / approval cards, so the plugin does not run on 0.1.1-rc.2 or
+  earlier cores.
 
 ## License
 
