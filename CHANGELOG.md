@@ -3,6 +3,41 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.1] - 2026-10-03
+
+Follow-up fixes for three more reported symptoms (details in
+`docs/REVIEW-2026-10-03.md` §5): the cost-meter dock row "fighting" the
+composer, clicks sometimes unable to focus the input, and a focused input
+that would not accept typing.
+
+### Fixed
+
+- **Dock-row drag no longer eats focus.** The pane's dock line (the stats /
+  cost-meter row under the input) called `preventDefault()` on every mousedown
+  once its content overflowed — which cancels the browser's focus move for the
+  whole click, so clicking near the row left the composer unfocused. The drag
+  now engages only after ≥3px of movement (selection is cleared then, not by
+  preventDefault), and a plain click behaves like a plain click again.
+- **Editor-root breaker fails VISIBLE.** When the Lexical root guard's circuit
+  breaker trips (root contested between the pane and the covered stock
+  composer), it now hands the root to the rendered pane host one final time
+  before standing down. Previously it could leave the root parked on the
+  hidden stock composer — the pane's input element then is not contenteditable
+  at all, which is exactly "cannot click into the input / focused but cannot
+  type". The give-back path (pane closed → hand the root to the stock
+  composer) stays armed regardless of the breaker, so teardown can no longer
+  strand the stock composer rootless.
+- **`paneHost()` picks the first VISIBLE `[data-composer-input]`**, not the
+  first in document order — a transient zero-rect seat (takeover card
+  mid-transition, unmounting bar) no longer masks the live editor and
+  mis-triggers a hand-back.
+- **`data-slot` stamp parity with the stock outlet.** Pane renderers now
+  stamp `data-slot="<key>"` alongside `data-slot-id`. Third-party global CSS
+  keys on it (the cost meter lays out its dock entries via
+  `div:has(>[data-slot="conversation.composer.dock"] …)`), so panes used to
+  render the same dock row with different wrapping/gap rules than the stock
+  page — the two plugins visually "fought" over the same strip.
+
 ## [1.4.0] - 2026-10-03
 
 Robustness & resource hardening after a senior-engineer review of the desktop
