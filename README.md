@@ -17,13 +17,16 @@ Option+Shift+Arrows).
 
 ## What it does
 
-- **Always on** — the split workspace simply *is* the conversation area: no
-  button to press, no mode to enter or exit. One conversation renders without
-  any extra chrome and looks exactly like the stock view.
+- **Split-only by design** — with a single conversation open you see the
+  stock view, untouched: no overlay, no re-hosted composer, nothing covered,
+  and every stock control (the workspace chooser, the agent-preset hero on a
+  new session) stays clickable. The split workspace appears the moment there
+  are two panes and steps aside again when the second-to-last pane closes.
 - **Split any pane** — drag a conversation from the DeepSeek sidebar onto a
   pane edge (left / right / top / bottom) to split it there, or drop it in
-  the center to swap that pane's conversation. A translucent ghost previews
-  the split position while you drag.
+  the center to swap that pane's conversation. With the split still off,
+  dragging a conversation onto the conversation column starts the split: a
+  ghost previews the target half, edge drops split in that direction.
 - **Native look, light & dark** — panes render with the stock DeepSeek
   styles, theme variables and primitives: user bubbles, Think rows, tool
   rows, the streaming shimmer, the rounded composer card.
@@ -60,13 +63,30 @@ Option+Shift+Arrows).
 
 ## Getting started
 
-1. Install the plugin and restart `dsh web` — the split workspace is on
-   immediately. With a single conversation open you just see the stock view.
-2. Drag a conversation from the sidebar onto a pane edge to split.
+1. Install the plugin and restart `dsh web` — nothing changes until you
+   actually split: one conversation looks and behaves exactly like stock.
+2. Drag a conversation from the sidebar onto the conversation column to
+   start a split (or drop it on a pane edge once you already have panes).
 3. Click a conversation in the sidebar to load it into the focused pane.
 4. Use the pane header's split buttons (⬎ / ⬏) for more panes, ✕ to close,
    and drag the dividers between panes to resize.
 5. Press **Alt+T** to try the compact TUI composer.
+
+## Robustness notes (1.4.0)
+
+- The overlay is constrained to the measured conversation column on **all
+  four edges** (sidebar left, details panel right, desktop chrome above and
+  below). If the column cannot be measured with confidence on a given shell,
+  the workspace **stays inactive** with one console note rather than
+  covering a guessed area — the stock UI is never blocked.
+- While the split is off, the plugin's steady-state cost is zero: no
+  observers, no DOM scraping, no session staging.
+- While the split is on, all observation paths are bounded (throttled DOM
+  list adapter, settle-and-exit geometry loops, a rate-limited circuit
+  breaker on the shared Lexical editor root) so a contested resource fails
+  soft instead of freezing the app.
+- If the workspace component itself ever throws, it unmounts itself and the
+  stock view keeps the viewport.
 
 ## Recommended companions
 

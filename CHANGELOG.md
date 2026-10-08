@@ -3,6 +3,82 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.0] - 2026-10-03
+
+Robustness & resource hardening after a senior-engineer review of the desktop
+reports (frequent bugs, machine-freezing stalls, and the stock workspace /
+agent-preset choosers becoming unselectable whenever the plugin was enabled).
+Full findings and rationale: `docs/REVIEW-2026-10-03.md`.
+
+### Changed — the headline: the workspace is now SPLIT-ONLY
+
+- **With zero or one pane the plugin renders nothing.** The old build was
+  "always on": a full-height fixed overlay took the conversation column from
+  the first render and re-hosted the whole conversation inside it. That is
+  what physically covered the stock hero row (workspace chooser +
+  agent-preset chooser) and, whenever the column geometry was guessed wrong
+  on the desktop shell, could cover the sidebar too. The overlay now appears
+  only with two or more panes and disappears again when the second-to-last
+  pane closes. Single conversation = 100% stock view, fully interactive.
+- **The auto-add-current-session effect is gone.** It used to flip the
+  workspace on at boot, which is how "enabled the plugin and lost the
+  workspace/preset pickers" happened. Splitting now always starts from an
+  explicit gesture.
+- **The overlay is constrained on all four edges and fails closed.** Left =
+  sidebar right edge, right = details-panel left edge, top/bottom = the shell
+  frame (desktop title bars stay clickable), each with element-rect sources
+  and computed-style fallbacks. If the conversation column cannot be measured
+  with confidence (width < 360px or height < 240px, unresolvable geometry),
+  the workspace stays inactive with one console note instead of covering a
+  guessed area.
+
+### Added
+
+- **Inactive-mode drag bridge.** With the overlay off, dragging a conversation
+  from the stock sidebar onto the conversation column splits it: a ghost
+  previews the target half, edge drops split in that direction, a center drop
+  opens the second pane to the right. All bridge listeners are plugin-lifetime
+  disposables.
+- **Top-level fail-open boundary.** If the workspace component itself throws,
+  it unmounts itself and logs once; it can no longer take the shell's overlay
+  outlet (or the surrounding layout) down with it.
+
+### Fixed — resource & robustness
+
+- **DOM session-list scraping is bounded.** `innerText` → `textContent` (the
+  old per-row innerText reads forced synchronous layout, and the observer
+  fired on every streaming mutation — the reported whole-machine stalls),
+  re-reads coalesce through requestAnimationFrame with a 200 ms minimum
+  spacing plus one trailing catch-up, and the observer only exists while the
+  workspace is actually split.
+- **The Lexical editor-root guard is rate-limited with a circuit breaker.**
+  Two owners contesting the shared per-session editor could ping-pong
+  `setRootElement` forever, rebuilding the editor DOM in an infinite loop
+  (interface freeze). Re-points are now spaced ≥250 ms, capped at 6 per 10 s
+  rolling window; past the cap the guard disables itself for that session and
+  logs once. Fail mode is an inert pane composer, never a frozen app.
+- **Global chords no longer leak.** Alt+T and Alt+Shift+Arrow were registered
+  at module scope and never removed — every plugin reload stacked another
+  pair. They now ride `ctx.effect` disposables, are gated on the active
+  split, and `apply()` is double-apply guarded.
+- **Unload clears everything.** Retained session references, editor guards,
+  intake hooks, typing subscriptions, scroll memory, entry-store cache,
+  root-face listeners, composer-mode state, diagnostics maps — all released
+  on plugin teardown (several survived before and leaked into the next
+  load).
+- **Measurement budget.** Composer-alignment settle loops dropped from a
+  fixed 90 rAF ticks to ≤12 with early exit on stable geometry; pane-frame
+  measurement mounts no observers in TUI mode and bails on a single cheap
+  query when no composer card exists; the fallback transcript auto-scrolls
+  only when the flow actually grew instead of on every streaming render.
+
+### Design
+
+- The focused pane's halo was slimmed from a four-layer shadow stack
+  (36px blur + 30px glow) to a 1px brand rim plus a modest 16px drop — the
+  old stack multiplied GPU compositing cost per pane and read heavier than
+  "elevation" warrants. `prefers-reduced-motion` is still respected.
+
 ## [1.3.0] - 2026-10-02
 
 Full dsh 0.2.0 support: the split view re-hosts the stock transcript, composer
