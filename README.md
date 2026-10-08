@@ -88,6 +88,20 @@ Option+Shift+Arrows).
 - If the workspace component itself ever throws, it unmounts itself and the
   stock view keeps the viewport.
 
+## Agent Teams & mode selector in panes (1.5.0)
+
+- The session header's action row re-hosts completely inside panes: the
+  Agent Team trigger, the agent-preset (mode) label, cost-meter statistics
+  and every other `conversation.session.header.actions` entry render in both
+  the full header (wide panes) and the slim header (narrow panes). The team
+  panel itself is portaled above the split overlay, so it is never clipped.
+- Clicking a team member in a pane is split-aware: their pane gets focused,
+  or their conversation splits in beside the current one (the stock action's
+  main-view guard would have ignored the click for pane sessions).
+- TUI composer mode keeps its header-less minimal design (Alt+T toggles
+  back); with zero or one pane the plugin renders nothing and the stock
+  menu bar is untouched.
+
 ## Recommended companions
 
 - **[dsh-session-hotkeys](https://github.com/YEYEYEYESHIFU/dsh-session-hotkeys)** —

@@ -3,6 +3,40 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.0] - 2026-10-03
+
+Agent Teams + agent-preset (mode selector) compatibility in panes. The
+desktop's running-chat menu bar (the session header's action row: the
+"智能体团队 / Agent Team" trigger at order -20, the agent-preset label at
+order -10, cost-meter statistics, …) now works inside split-screen panes.
+Details: `docs/REVIEW-2026-10-03.md` §6.
+
+### Fixed
+
+- **`renderSlot` now honors `kind: "list"` slots.** The stock SlotOutlet
+  renders EVERY entry of a list-kind slot through renderSlot; the plugin's
+  emulation picked only the first, so a pane's header actions row showed the
+  agent-team trigger and silently dropped everything after it — including the
+  agent-preset (mode) label and the cost-meter statistics. List slots
+  (`conversation.session.header.actions`, `.utilities`) now render all
+  entries in panes, single/keyed slots keep the previous behavior.
+- **`openTeammate` is split-aware in panes.** The stock Agent-Teams action
+  guards on `retainedBy.mainView > 0` and silently no-ops for pane sessions
+  (retained by the split view). While the split workspace is active the
+  wrapped action focuses the member's existing pane or splits its
+  conversation in beside the focused one; inactive or list-unknown targets
+  fall back to the stock main-view navigation.
+
+### Added
+
+- **Narrow panes re-host the header action row.** The slim header (panes
+  under 560px wide) now renders `conversation.session.header.actions` between
+  the title and the view tabs, inside a `container-type: inline-size` context
+  so the entries' own `@container` label-collapse rules behave exactly as on
+  the stock header. TUI mode still hides the header by design (Alt+T to
+  return); with zero or one pane the plugin renders nothing and the stock
+  menu bar is fully available.
+
 ## [1.4.1] - 2026-10-03
 
 Follow-up fixes for three more reported symptoms (details in
