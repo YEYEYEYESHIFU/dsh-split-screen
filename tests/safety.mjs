@@ -1,4 +1,4 @@
-// dsh-split-screen 1.6.0 safety-layer + geometry regression tests.
+// dsh-split-screen 1.7.0 safety-layer + geometry regression tests.
 //
 // Runs the client bundle in a sandboxed stub environment WITHOUT touching any
 // dsh profile or the real desktop app. Covers the new surfaces that have no
@@ -26,7 +26,7 @@ const bundle = readFileSync(join(root, "lib", "client.js"), "utf8");
 const TREE_KEY = "dsh.split-view.tree.v1";
 const ENABLED_KEY = "dsh.split-view.enabled.v1";
 const HEALTH_KEY = "dsh.split-view.health.v1";
-const PLUGIN_VERSION = "1.6.0";
+const PLUGIN_VERSION = "1.7.0";
 
 let failures = 0;
 function check(name, condition, detail) {

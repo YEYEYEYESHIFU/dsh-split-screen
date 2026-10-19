@@ -3,6 +3,59 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.7.0] - 2026-10-20
+
+Follow-up hardening release for DSH 0.2.1-rc.2 driven by four user-reported
+split-view regressions: Alt+Up/Down session switching diverged from a sidebar
+click, a new conversation could be created invisibly behind the overlay, pane
+typing/Enter/Ctrl+A died after ordinary navigation, and `/` suggestions plus
+`/compact` completion feedback were missing in some pane states. Root causes
+were reproduced on an isolated 0.2.1-rc.2 harness (see
+`docs/VERIFICATION-2026-10-20.md`); no build step, no new dependencies.
+
+### Fixed
+
+- **Programmatic session navigation now drives the split (Alt+Up/Down parity,
+  New Session visibility).** 1.6.0's S2 change kept only a genuine sidebar-row
+  click as the focused-pane swap trigger. Every programmatic main-view move —
+  dsh-session-hotkeys `Alt+↑/↓` and digit jumps, stock **New Session**,
+  agent-team / IM / notification opens — changed the covered root view but
+  left the panes (and the visible split) on the old conversation. The
+  workspace now follows the root session binding itself (the rendered sidebar
+  row's `aria-selected` carrier, which the pane's own DOM list source already
+  observes) with a priming pass so a restored layout is never yanked at boot
+  and with the same `swapFocus`/`setFocus` mutation path as a real click.
+- **Pane composer no longer permanently orphans after navigation (typing,
+  Enter, Ctrl+A, and the `/` trigger feed).** The shared per-session Lexical
+  editor is mounted twice (hidden stock composer + pane composer); the root
+  guard used to count every legitimate main-view re-point against a 6/10 s
+  budget, trip a breaker after a few normal sidebar switches, and then stand
+  down for good. The visible pane composer then stayed a plain contenteditable
+  — characters painted, Lexical never saw them, Enter was not consumed,
+  Ctrl+A selected stray native text, and typing `/` never opened the command
+  menu, while `health()` stayed green. The guard now only *throttles* to one
+  repair per second when contested (never stops), re-arms after stable
+  ownership, never calls `setRootElement()` synchronously inside
+  `keydown`/`beforeinput` (deferred to the next frame to preserve
+  caret/selection and the model update), repairs on `focusin`/`pointerdown`,
+  adds a Ctrl/Cmd+A fallback for an orphaned host, repairs from the pane's
+  last-resort Enter path, and publishes per-pane ownership through
+  `health().editorRoots` so this state can never be silently "green" again.
+- **`/compact` completion is no longer silent.** Native DSH renders the
+  outcome only as a muted transcript-tail row (and the pane command's inline
+  notice can land in the covered stock composer). A new flow observer
+  announces a newly settled `manual-compaction` row with a short transient
+  toast — "context compacted" or "compaction did not complete" — in both stock
+  and split views.
+
+### Notes
+
+- Known remaining gap: the compact/TUI composer (`Alt+T`, or panes shorter
+  than ~280 px) is the plugin's own single-line textarea and still has no
+  native slash-suggestion menu; switch that pane to the full composer
+  (`Alt+T`) for suggestions. The orphan case above was the reason `/`
+  appeared dead in otherwise-standard panes.
+
 ## [1.6.0] - 2026-10-19
 
 Hardening release driven by the static audit (`docs/AUDIT-2026-10-19.md`) and a

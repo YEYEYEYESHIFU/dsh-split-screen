@@ -6,6 +6,31 @@ Split-screen workspace for the DeepSeek Harness web GUI — chat with several
 agents side by side, in panes that look and behave exactly like the stock
 DeepSeek conversation.
 
+## What's new in 1.7.0
+
+- **Programmatic navigation now follows the split.** `Alt+↑/↓` / `Alt+1‑9` from
+  dsh-session-hotkeys, the stock **New Session** button, agent-team / IM /
+  notification opens and any other `uiWorkspace.openSession()` caller move the
+  root session binding and the focused pane with it — exactly like a sidebar
+  click — instead of silently changing the covered stock view behind the
+  overlay. A restored layout is primed, so it is never yanked at boot.
+- **Pane editors can no longer be permanently orphaned.** The shared
+  per-session Lexical editor used to be reclaimed inside `keydown`/`beforeinput`
+  against a 6-repoints/10 s budget, and the guard then stood down forever after
+  a few ordinary sidebar switches — the visible pane composer became a plain
+  contenteditable (typing painted, Enter/Ctrl+A dead, `/` never opened the
+  command menu) while `health()` stayed green. Repairs are now deferred out of
+  the keystroke, throttled (one per second) rather than stopped, re-armed once
+  stable, and reported through `health().editorRoots`. Ctrl/Cmd+A and the
+  last-resort Enter path repair an orphaned host first.
+- **`/compact` completion is announced.** Native DSH only writes a muted
+  transcript-tail row; a new flow observer shows a short toast — "context
+  compacted" / "compaction did not complete" — in stock and split views.
+
+Known remaining gap: the compact/TUI composer (Alt+T, or panes shorter than
+~280 px) is the plugin's own single-line textarea and still has no native
+slash-suggestion menu; type `/` in the full composer (Alt+T) for suggestions.
+
 ## Keyboard shortcuts
 
 | Keys | Action |
@@ -81,7 +106,7 @@ Option+Shift+Arrows).
    one-time tip card) lists the shortcuts and how to disable split view.
 5. Press **Alt+T** to try the compact TUI composer.
 
-## Safety, recovery and diagnostics (1.6.0)
+## Safety, recovery and diagnostics (1.7.0)
 
 The plugin is built so that a failing pane can never take the host down with
 it. Everything below is available without devtools-only tricks; all state is
@@ -227,15 +252,18 @@ npm test                     # both sandboxed suites (smoke + safety)
   drag-bridge / IME listener lifetimes, full teardown + re-apply, and the
   split-only activation gate for empty, single-pane and two-pane persisted
   trees.
-- `tests/safety.mjs` (117 assertions) covers the 1.6.0 hardening: 0.2.0/0.2.1
-  frame-geometry fixtures (`shell.bottom`/handles/overlay excluded, centre
-  anchored, validated grid fallback, fail-closed measurement), persistence
-  validation (corruption, duplicate ids, pane cap, depth), the kill switch, the
-  crash-loop guard → safe mode → retry/reset, the `health()`/`help()` /
-  `setEnabled()` diagnostics contract, invisible-active (B3) chord gating, the
-  composer-chain inject-face parity behind in-pane ask/approval cards
-  (`useQuestionCard` / `matched` / store / dispatchers), and the bounded
-  session-retain retry driver with its one-warning diagnostics.
+- `tests/safety.mjs` (117 assertions) covers the 1.6.0–1.7.0 hardening:
+  0.2.0/0.2.1 frame-geometry fixtures (`shell.bottom`/handles/overlay excluded,
+  centre anchored, validated grid fallback, fail-closed measurement),
+  persistence validation (corruption, duplicate ids, pane cap, depth), the kill
+  switch, the crash-loop guard → safe mode → retry/reset, the
+  `health()`/`help()` / `setEnabled()` diagnostics contract, invisible-active
+  (B3) chord gating, the composer-chain inject-face parity behind in-pane
+  ask/approval cards (`useQuestionCard` / `matched` / store / dispatchers), and
+  the bounded session-retain retry driver with its one-warning diagnostics.
+  The 1.7.0 behaviors themselves (root-follow parity, editor-root ownership,
+  compaction toast) are verified live on an isolated real 0.2.1-rc.2 client —
+  see [VERIFICATION-2026-10-20.md](docs/VERIFICATION-2026-10-20.md).
 
 Both suites are sandboxed (`node:vm` + stub DOM/localStorage): they never touch
 a DSH profile and never start or contact the running app. CI runs the same
@@ -254,6 +282,10 @@ commands on every push/PR (`.github/workflows/ci.yml`).
   replacement candidate on an isolated 0.2.1 scratch profile.
 - [VERIFICATION-2026-10-19.md](docs/VERIFICATION-2026-10-19.md) — independent
   release verification of the hardened build on the isolated real 0.2.1 host.
+- [VERIFICATION-2026-10-20.md](docs/VERIFICATION-2026-10-20.md) — 1.7.0
+  follow-up verification: hotkey/sidebar parity, New Session adoption,
+  editor-root ownership after navigation, `/` menu and compaction feedback on
+  an isolated real 0.2.1-rc.2 client.
 - [ROBUSTNESS-REPORT-2026-10-19.md](docs/ROBUSTNESS-REPORT-2026-10-19.md) —
   end-to-end report: runtime failure analysis, alternatives, and the 1.6.0
   hardening.
@@ -281,6 +313,13 @@ commands on every push/PR (`.github/workflows/ci.yml`).
   0.2.1 desktop host by the release verifier (and reported as tested by
   `health()`); a changed shell shape fails CLOSED (stock view stays in charge,
   safe-mode chip appears) rather than covering the wrong area.
+- **0.2.1 follow-up (1.7.0)** — the 1.6.0 click-only adoption contract and its
+  permanent editor-root breaker were themselves split-view failure modes on
+  0.2.1: programmatic session navigation (session hotkeys, New Session,
+  agent-team/IM opens) and ordinary sidebar switching during a split could
+  leave the panes on the old conversation and orphan a pane composer. 1.7.0
+  follows the root session binding itself, keeps the editor guard repairable
+  and visible (`health().editorRoots`), and adds a compaction-completion toast.
 - **0.2.0 support.** The 0.2.0 client split the standard source kit in two, and
   the plugin assembles both halves the way the renderer does:
   - session faces come from a retained `SessionReference`
