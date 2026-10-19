@@ -1,0 +1,38 @@
+# CI for dsh-split-screen — no dependencies, no build step.
+#
+# `lib/client.js` is the shipped browser bundle (checked in), so the job is just:
+#   * node --check on the bundle
+#   * the two sandboxed test suites (`npm test` = smoke + safety)
+#
+# The suites run the bundle inside `node:vm` with stub DOM/localStorage; they
+# never touch a DSH profile or a running app.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: node --check + tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Syntax-check the client bundle
+        run: node --check lib/client.js
+
+      - name: Run test suites
+        run: npm test

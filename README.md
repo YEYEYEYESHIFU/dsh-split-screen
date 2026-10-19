@@ -1,5 +1,7 @@
 # dsh-split-screen
 
+[![ci](https://github.com/YEYEYEYESHIFU/dsh-split-screen/actions/workflows/ci.yml/badge.svg)](https://github.com/YEYEYEYESHIFU/dsh-split-screen/actions/workflows/ci.yml)
+
 Split-screen workspace for the DeepSeek Harness web GUI — chat with several
 agents side by side, in panes that look and behave exactly like the stock
 DeepSeek conversation.
@@ -37,8 +39,9 @@ Option+Shift+Arrows).
   `ask_user_question` (or a plan review / approval prompt opens), the pane's
   composer is taken over by the native question card, exactly like the stock
   view: options, multi-select, free-text answers, Skip and Cancel all work in
-  place. The pending interaction is read from the same `uiSession` source the
-  stock conversation uses, so every pane answers its own session's request.
+  place. The pending interaction is read from the ROOT standard
+  `useSessionStatus(...).pendingInteraction` source — the same hook the stock
+  conversation uses — so every pane answers its own session's request.
 - **Every view tab works inside the pane** — Chat, Trajectory and any plugin
   view (for example the `dsh-context` Context dashboard) switch in place, with
   the view's own detail slots (`conversation.trajectory.images`, inspect
@@ -59,7 +62,12 @@ Option+Shift+Arrows).
   into, so the queue, the todo strip and the stats line all share the exact
   width of the input box. The card geometry is measured from the live
   composer editor (dsh 0.1.5 renders it as a Lexical `contenteditable`).
-- **Persists** — the split layout survives page reloads.
+- **Persists — safely** — the split layout survives page reloads, but the
+  stored tree is validated on load: duplicate panes de-duped, the pane count
+  capped at **6** (`MAX_PANES`), depth capped at 6, invalid payloads discarded
+  with one console note instead of re-activating a broken workspace. A layout
+  that crashed the workspace before it became healthy is not auto-activated on
+  the next boot (see Safe mode below).
 
 ## Getting started
 
@@ -69,8 +77,72 @@ Option+Shift+Arrows).
    start a split (or drop it on a pane edge once you already have panes).
 3. Click a conversation in the sidebar to load it into the focused pane.
 4. Use the pane header's split buttons (⬎ / ⬏) for more panes, ✕ to close,
-   and drag the dividers between panes to resize.
+   and drag the dividers between panes to resize. The **?** button (and the
+   one-time tip card) lists the shortcuts and how to disable split view.
 5. Press **Alt+T** to try the compact TUI composer.
+
+## Safety, recovery and diagnostics (1.6.0)
+
+The plugin is built so that a failing pane can never take the host down with
+it. Everything below is available without devtools-only tricks; all state is
+reported by one function that returns plain JSON.
+
+**Kill switch** — disables the split workspace unconditionally and persists it
+(the saved layout is kept, not deleted):
+
+```js
+window.__dshSplitView.setEnabled(false);   // disable
+window.__dshSplitView.setEnabled(true);    // re-enable
+// equivalent persistent switch:
+localStorage.setItem("dsh.split-view.enabled.v1", "0");
+```
+
+**Safe mode (crash-loop guard)** — every deliberate activation is recorded
+before it can crash; after the workspace has been up and responsive for ~9 s it
+is marked healthy and the crash counter resets. If a previous boot never
+reached healthy, or the same guard tripped twice, the next boot does **not**
+auto-activate the saved layout:
+
+- the stock view is untouched and the saved layout is kept,
+- a small dismissible chip appears bottom-right:
+  *"Split screen paused after a crash — Retry / Disable"*,
+- the console gets one actionable warning,
+- **Retry** clears the counters and re-activates; **Disable** sets the kill
+  switch.
+
+Repeated render failures (3 boundary catches in ~20 s) also switch to safe mode
+automatically, and a workspace-level crash does so immediately. A failing pane
+body is isolated with its own *Retry* card — the other panes keep streaming.
+A changed plugin release resets the crash guard automatically.
+
+**Diagnostics API** — `window.__dshSplitView`:
+
+| Method | Returns |
+|--------|---------|
+| `health()` | `{pluginVersion, hostRelease, testedHost, testedReleases, enabled, safeMode, active, geometryBlocked, panes, maxPanes, blockedReason, failures, lastError, geometry, persistedTree, crashGuard}` |
+| `reset()` | clears the saved tree + crash counters, stays in the stock view |
+| `retry()` | clears crash counters/safe mode and re-activates the kept tree |
+| `help()` | shortcut/help data (the same information as the "?" card) |
+| `setEnabled(flag)` | the kill switch |
+| `focusChat()`, `closeFocused()` | the companions bridge (`dsh-session-hotkeys`) |
+
+All methods return plain serializable data and never throw. `health().active`
+means "the split workspace is rendered and responsive"; `health().panes` is the
+true persisted tree state even while safe mode/geometry keeps it off screen.
+
+**Tested host versions** — the plugin reads
+`window.__DSH_BOOT__?.release?.version` and compares it against a
+`TESTED_RELEASES` list (currently `0.2.0-rc.2` and `0.2.1-rc.2` — the build is
+verified on the user's live `0.2.1-rc.2` host). An untested release logs ONE
+info note and shows up in `health().testedHost` — activation is never blocked
+by the check; the crash loop guard is the protection.
+
+**Limits** — at most **6** panes (`MAX_PANES`); persisted trees deeper than 6
+levels or with duplicate/unknown session ids are repaired or discarded on load.
+UI strings are localized (EN/ZH). The split-only contract is unchanged: with
+fewer than two panes the plugin renders nothing over the stock UI — its only
+chrome is the small fixed chip while safe mode/geometry keeps a saved split
+inactive.
 
 ## Robustness notes (1.4.0)
 
@@ -85,8 +157,10 @@ Option+Shift+Arrows).
   list adapter, settle-and-exit geometry loops, a rate-limited circuit
   breaker on the shared Lexical editor root) so a contested resource fails
   soft instead of freezing the app.
-- If the workspace component itself ever throws, it unmounts itself and the
-  stock view keeps the viewport.
+- If the workspace component itself ever throws, it isolates itself: the stock
+  view keeps the viewport, the saved layout is kept, and the plugin enters
+  **safe mode** with a visible chip (Retry / Disable) instead of disappearing
+  silently — see *Safety, recovery and diagnostics* above.
 
 ## Agent Teams & mode selector in panes (1.5.0)
 
@@ -137,15 +211,78 @@ then restart `dsh web`.
   under `dsv-` class names) so a harness upgrade cannot silently break
   the look.
 
+## Development / tests
+
+No dependencies and no build step: `lib/client.js` is the shipped browser
+bundle, written for `window.__ModuleLoader__.load({id, factory})`, and is
+syntax-checked directly. Node.js 18+ runs the suites (CI uses Node 24).
+
+```bash
+node --check lib/client.js   # bundle syntax
+npm test                     # both sandboxed suites (smoke + safety)
+```
+
+- `tests/smoke.mjs` (16 assertions) evaluates the bundle under a stub DOM and
+  covers the module-loader contract, the double-apply guard, the global-chord /
+  drag-bridge / IME listener lifetimes, full teardown + re-apply, and the
+  split-only activation gate for empty, single-pane and two-pane persisted
+  trees.
+- `tests/safety.mjs` (117 assertions) covers the 1.6.0 hardening: 0.2.0/0.2.1
+  frame-geometry fixtures (`shell.bottom`/handles/overlay excluded, centre
+  anchored, validated grid fallback, fail-closed measurement), persistence
+  validation (corruption, duplicate ids, pane cap, depth), the kill switch, the
+  crash-loop guard → safe mode → retry/reset, the `health()`/`help()` /
+  `setEnabled()` diagnostics contract, invisible-active (B3) chord gating, the
+  composer-chain inject-face parity behind in-pane ask/approval cards
+  (`useQuestionCard` / `matched` / store / dispatchers), and the bounded
+  session-retain retry driver with its one-warning diagnostics.
+
+Both suites are sandboxed (`node:vm` + stub DOM/localStorage): they never touch
+a DSH profile and never start or contact the running app. CI runs the same
+commands on every push/PR (`.github/workflows/ci.yml`).
+
+## Documentation
+
+- [AUDIT-2026-10-19.md](docs/AUDIT-2026-10-19.md) — static audit of the 1.5.1
+  bundle: architecture map, host-breaking vectors, risk table, must-fix list.
+- [DIAGNOSIS-2026-10-19.md](docs/DIAGNOSIS-2026-10-19.md) — live reproduction
+  on the real 0.2.1-rc.2 desktop host (inert geometry, factory-slot drift,
+  invisible-active chords).
+- [RESEARCH-2026-10-19.md](docs/RESEARCH-2026-10-19.md) — replacement-candidate
+  research: maturity, parity and risk of the alternatives in the ecosystem.
+- [SPIKE-2026-10-19.md](docs/SPIKE-2026-10-19.md) — empirical test of the top
+  replacement candidate on an isolated 0.2.1 scratch profile.
+- [VERIFICATION-2026-10-19.md](docs/VERIFICATION-2026-10-19.md) — independent
+  release verification of the hardened build on the isolated real 0.2.1 host.
+- [ROBUSTNESS-REPORT-2026-10-19.md](docs/ROBUSTNESS-REPORT-2026-10-19.md) —
+  end-to-end report: runtime failure analysis, alternatives, and the 1.6.0
+  hardening.
+- [REVIEW-2026-10-03.md](docs/REVIEW-2026-10-03.md) — earlier code review of
+  the pre-1.4 composition.
+
 ## Compatibility
 
 - Requires **DSH 0.1.5 or newer**. Verified end-to-end on Windows against
-  `@deepseek-ai/dsh@0.1.5-rc.2`, on `@deepseek-ai/dsh@0.2.0-rc.2` under
-  `dsh web`, and on the 0.2.0 desktop composition (same client, desktop profile
-  bundles + patch layer).
-- **0.2.0 support** (this release). The 0.2.0 client split the standard source
-  kit in two, and the plugin now assembles both halves the way the renderer
-  does:
+  `@deepseek-ai/dsh@0.1.5-rc.2` and on `@deepseek-ai/dsh@0.2.0-rc.2` under
+  `dsh web` and the 0.2.0 desktop composition (same client, desktop profile
+  bundles + patch layer). `TESTED_RELEASES` in the bundle lists the releases
+  the build is signed off against; `health().testedHost` reports the live
+  comparison.
+- **0.2.1 support (1.6.0)** — the 0.2.1 shell and renderer differ in two ways
+  the 1.5.x line could not survive: the frame gained a static `shell.bottom`
+  row (which broke the conversation-column measurement, making split view a
+  silent no-op) and content moved to a new factory-slot render dispatcher
+  (`renderFactorySlot`) that every user bubble and the model label call. 1.6.0
+  fixes both: the geometry is now selected structurally (center column +
+  validated grid-track fallback, `shell.bottom`/handles/overlay excluded), and
+  panes receive a guarded `renderFactorySlot` outlet plus the
+  declared-children `renderSlot`/`renderSlotChain` seats the stock renderer
+  attaches. The live `0.2.1-rc.2` host is **verified** on the isolated real
+  0.2.1 desktop host by the release verifier (and reported as tested by
+  `health()`); a changed shell shape fails CLOSED (stock view stays in charge,
+  safe-mode chip appears) rather than covering the wrong area.
+- **0.2.0 support.** The 0.2.0 client split the standard source kit in two, and
+  the plugin assembles both halves the way the renderer does:
   - session faces come from a retained `SessionReference`
     (`sessions.retain(id, { source })` + `uiSession.bindingSource(reference)`),
     which the plugin holds for each pane's lifetime;
@@ -160,10 +297,10 @@ then restart `dsh web`.
   A pane therefore needs nothing private from the renderer, and it is never
   suppressed: if its session faces are not ready it renders its own built-in
   transcript and composer for that pane instead.
-- The pane composer re-hosts the Lexical editor slot entries and reads the
-  `uiSession` service (introduced by the 0.1.5 client split) for in-pane
-  question / approval cards, so the plugin does not run on 0.1.1-rc.2 or
-  earlier cores.
+- The pane composer re-hosts the Lexical editor slot entries. In-pane question
+  / approval cards are read from the ROOT standard `useSessionStatus` source
+  the stock conversation uses (with the 0.1.x `uiSession` source as fallback),
+  so the plugin does not run on 0.1.1-rc.2 or earlier cores.
 
 ## License
 

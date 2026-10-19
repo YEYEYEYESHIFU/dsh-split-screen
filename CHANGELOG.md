@@ -3,6 +3,269 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.6.0] - 2026-10-19
+
+Hardening release driven by the static audit (`docs/AUDIT-2026-10-19.md`) and a
+live run on the real `@deepseek-ai/dsh-desktop 0.2.1-rc.2` host
+(`docs/DIAGNOSIS-2026-10-19.md`): the 0.2.1 shell had silently made the plugin a
+const-correct no-op, and once forced to activate, 0.2.1's new factory-slot
+render dispatcher broke every user bubble and model label. This release makes
+the plugin work again on 0.2.1 and, more importantly, makes failure isolated,
+visible, recoverable and controllable. No build step, no new dependencies.
+
+### Fixed — 0.2.1 compatibility (headline)
+
+- **0.2.1 frame geometry (split view was permanently inactive).** The 0.2.1
+  shell added a fourth static frame child, the `shell.bottom` row
+  (`[data-shell-bottom]`, full window width, 0 height). The old column picker
+  treated the LAST static child as the details column, so it measured
+  `width = 1600 − 280 − 1600 = −280 < 360` and failed its confidence gate —
+  split view never appeared on the user's exact build, while swallowing the
+  Alt+T / Alt+Shift+Arrow chords of a persisted split. Column selection is now
+  structural (skip `[data-shell-overlay]`, `[data-shell-bottom]`,
+  `[data-shell-leading]`, `[data-side]`, absolute/fixed children AND
+  full-frame-width short rows), the conversation column is identified from the
+  `[data-conversation-scroll]` probe instead of child index/count, the vertical
+  insets come from that centre column's own rect (so a populated `shell.bottom`
+  is never covered), and the `grid-template-columns` tracks are a *validated*
+  fallback: if the element-derived box is inconsistent but the grid-derived
+  conversation track is sane, the grid wins. Both the 0.2.0 and 0.2.1 frame
+  shapes are regression-tested (`tests/safety.mjs`).
+- **0.2.1 factory-slot parity (`renderFactorySlot` / `renderSlot`).** 0.2.1
+  migrated content to a second dispatcher: every stock kit carries
+  `renderFactorySlot`, and user-message bubbles (`UserStyleBubble` →
+  `conversation.chat.user.content`) plus the model selector label
+  (`renderModelLabel` → `conversation.input.model.label`) call it
+  unconditionally. The plugin never attached it, so every user bubble and model
+  label threw into the pane boundary on the live host. Panes now get a guarded
+  factory outlet built on the public host face
+  (`slotsService.hostFace()`: `subscribeFactory` / `getFactoryVersion` /
+  `factoryOf` / `factoryStoreOf` / `retainFactoryOccurrence`) with an ancestry
+  recursion guard, its own error boundary (renders the caller's fallback and
+  logs once — never escalates to the pane boundary), declared-children
+  `renderSlot`/`renderSlotChain` seats, factory locale binding, factory inject
+  and factory store support. When the host exposes no factory face the outlet
+  renders `options.fallback ?? null` and logs one note — it can never throw into
+  React render. `renderSlot`/`renderSlotChain` are now also attached to every
+  re-hosted entry (kit + views + header + composer + composer-chain), matching
+  0.2.1's `standardKit` rules.
+- **In-pane questions/approvals actually render.** Two defects had to be fixed:
+  0.2.x has no `uiSession.pendingInteractions` property (that premise was always
+  wrong), so the composer chain could never elect the take-over cards — ChatPane
+  now reads the ROOT standard
+  `useSessionStatus((snap) => snap.get(sessionId)?.pendingInteraction)` (the
+  same source the stock conversation uses) through a small probe component that
+  keeps the pane's hook list fixed, with the old uiSession read as the 0.1.x
+  fallback. And ChatPane's own chain-election path rendered the elected entry
+  with only the kit/owner props, omitting the entry's own inject face: the
+  `conversation.composer` entry from ui-user-questions declares
+  `inject: { keyedHooks: { questionCard } }` (materialized as the
+  `useQuestionCard` prop), so the elected `QuestionFlow` threw
+  "useQuestionCard is not a function" and rendered the fallback composer while
+  the turn stayed pending. The election now merges in the stock order
+  kit → entry inject face → slot-level injected props → entry store pair →
+  owner props → `matched` → locale `t`, plus `renderSlot`/`renderSlotChain` and
+  the `data-slot="conversation.composer"` outlet stamp; the slot boundary gets a
+  `slotKey` for diagnostics. The pure `composerChainProps` / `electComposerChain`
+  helpers are exposed through `window.__dshSplitView.__test` and covered by the
+  safety suite.
+
+### Fixed — host-safety / lifecycle
+
+- **Rules-of-Hooks crash in `NativeViewArea`.** Conditional
+  `useSyncExternalStore`/`useStore` calls sat after early returns; a `prepared`
+  rebuild could flip the branch, React threw "more/fewer hooks", and the
+  workspace-wide boundary unmounted ALL panes (a persisted tree turned that into
+  a boot crash loop). The view area is now a hook-free dispatcher rendering a
+  separate hooky `NativeViewTabs` component; every hook runs unconditionally.
+- **Pane teardown on EVERY leaf mutation path.** Cleanup used to exist only in
+  the ✕ handler, so sidebar click-to-load (`swapFocus`), `closeFocused()` and
+  `movePane` leaked retained `SessionReference`s, an editor guard with five
+  document capture listeners, typing subscriptions and image intakes — every
+  stale guard then ran on every keystroke app-wide. `treeStore.commit` now
+  schedules disposal for every leaf id that disappeared, ChatPane retains/
+  releases per React mount (`disposePane` is idempotent, refcounted per
+  sessionId), and the guard map's superseded entries are retired. `movePane`
+  and rebuild paths also stop leaking their previous typing subscription.
+- **Root-standard harvest can no longer storm.** It no longer mutates the store
+  during render (write-once lazy adoption only) and never notifies from render.
+  Later renders may ADD missing faces; a whole-kit identity swap is treated as
+  a host-renderer GENERATION change: the kit is replaced once and panes remount
+  through a generation key (clearing the per-generation inject/store caches and
+  disposing the dead generation's guards/references once) instead of
+  `prepareNative` re-running under live panes.
+- **Entry `inject()` caching (streaming hot path).** The per-entry
+  `inject(sessionId, actions)` factory used to run on EVERY render of EVERY
+  captured entry — including per-chat-node renderers during streaming — minting
+  fresh hook props each time. It is now cached per (entry record, session,
+  store scope) exactly like the stock renderer, bounded by MAX_PANES.
+- **Per-pane fail isolation + retry.** Every pane body rides its own
+  `PaneShellBoundary`: a throw isolates THAT pane with a visible "Retry" card
+  while the other panes keep streaming (the old coverage gaps took the whole
+  workspace down). Slot boundaries get a controlled reset key; the workspace
+  boundary no longer latches invisibly forever.
+- **Sticky pane sessions.** A pane's session face no longer depends on the
+  scraped sidebar row still being visible: filtered/collapsed/virtualized rows
+  keep the last-known face and title instead of rendering "Session ended" over
+  a live conversation.
+- **Session-face retention retry (regression found by the release verifier on
+  the real 0.2.1 desktop host, fixed in place).** 1.6.0 attempted
+  `sessions.retain()` exactly once, at pane mount; on 0.2.1 that attempt races
+  the host session catalog — retain returned `undefined` (the session was not
+  resolvable yet), the error was swallowed, no retry was armed, and the pane sat
+  on "Session ended" forever (deterministic; 1.5.1 was only saved by an
+  incidental re-run when the scraped list snapshot arrived). There is now one
+  bounded retry driver (`sessionFaceResolver`, backoff
+  200/600/1500/3000/5000 ms, max 6 attempts) shared by the face hook and the
+  binding-ready gate: it retries `sessions.retain` + `sessions.binding`, re-arms
+  on `reference.ready`, on late session-list snapshots and on pane remounts, and
+  distinguishes "not yet" (loading hint) from "gone" (fallback after
+  exhaustion). The exact caught retain/binding error is recorded in
+  `paneDebug.faces[sid].lastRetainError` and `health().lastError`, and one
+  actionable `console.warn` is emitted when the retries are exhausted — the
+  1.6.0 silent-failure path is gone. Disposal stops the driver's timers before
+  releasing the reference.
+- **DOM-truth fixes.** The document-wide `aria-selected` observer that swapped
+  the focused pane on ANY programmatic selection change is gone — only a
+  genuine click on a sidebar `session:` row swaps, and only while the workspace
+  is actually rendered. The drag bridge no longer claims all `text/plain`
+  drags: a capture-phase `dragstart` stamps `application/x-dsv-session` on stock
+  sidebar session drags and only those are claimed (pane drop zones read the
+  same MIME; a known-sidebar-id plain-text fallback remains conservative).
+  Global chords keep `preventDefault` but no longer `stopPropagation`, so they
+  can co-exist with other plugins. A populated `shell.bottom` can never be
+  covered by the overlay.
+
+### Added — safety layer (the point of 1.6.0)
+
+- **Kill switch.** `localStorage["dsh.split-view.enabled.v1"] === "0"` disables
+  the workspace unconditionally (persisted); `window.__dshSplitView.setEnabled(false|true)`
+  toggles and persists it. The saved layout is not touched.
+- **Crash-loop guard / SAFE MODE.** The plugin persists
+  `dsh.split-view.health.v1 = {attempts, lastAttemptAt, lastHealthyAt,
+  safeMode, release}`. Every deliberate activation writes `lastAttemptAt`
+  BEFORE it can crash; once the workspace has been up and responsive for ~9 s
+  it writes `lastHealthyAt` and resets `attempts`. On the next boot, if the
+  previous activation never reached healthy or `attempts >= 2`, the persisted
+  tree is NOT auto-activated: the plugin stays in SAFE MODE with the tree KEPT,
+  renders only one small dismissible bottom-right chip ("Split screen paused
+  after a crash — Retry / Disable") and logs one actionable warning. Retry
+  clears the counters and re-activates; Disable sets the kill switch. A
+  different plugin release resets the guard automatically.
+- **Error budget.** Boundary catches while the workspace is active are counted;
+  >=3 inside ~20 s switches to safe mode with ONE console warning (never a
+  render loop). The workspace boundary crash does the same immediately.
+- **Invisible-active fix (B3).** `operationalActive = active && geometryConfident`;
+  key handlers, the inactive drag bridge, the sidebar click-to-load effect and
+  the DOM list observer all gate on it. A persisted 2-pane tree whose column
+  cannot be measured renders nothing AND no longer swallows Alt+T /
+  Alt+Shift+Arrow, leaving the tree intact; an unobtrusive chip explains the
+  state with Retry / Disable / help.
+- **Diagnostics API.** `window.__dshSplitView` now also exposes `health()`
+  (pluginVersion, hostRelease, testedHost, enabled, safeMode, active,
+  geometryBlocked, panes, maxPanes, blockedReason, failures, lastError,
+  geometry, persistedTree, crashGuard), `reset()` (clear tree + health, stay in
+  the stock view), `retry()`, `help()`, `setHelpOpen()`, plus the existing
+  `focusChat()` / `closeFocused()` / `composerChain`. All methods return plain
+  serializable data and never throw.
+- **Host compatibility note.** `window.__DSH_BOOT__?.release?.version` is read
+  against a `TESTED_RELEASES` list (`0.2.0-rc.2` in this build); an untested
+  release logs ONE informational note and is reported in `health()` — activation
+  is never blocked by it (the crash-loop guard is the protection).
+- **Persistence hardening.** The stored tree is untrusted capability input:
+  schema/leaf-id validation, duplicate leaf de-duplication (two panes on one
+  session mounted two composers on one Lexical editor), hard caps
+  (`MAX_PANES = 6`/`MAX_TREE_DEPTH = 6`), discard + clear on invalid, immediate
+  rewrite after repair, and a "repaired/invalid/ok/absent" status in `health()`.
+  `node --check`-safe depth/cap behavior is regression-tested.
+- **User-friendliness.** One-time first-split tip card (Alt+T, Alt+Shift+Arrow,
+  drag-to-split, ✕ close, how to disable), a "?" button in the pane header
+  opening the same shortcut/help card, a "split view could not start" chip when
+  a saved layout cannot take the viewport, `health()`/README pointers in every
+  degraded-mode console message, and localized (EN/ZH) strings for all of it.
+  Everything lives in the plugin's own overlay/chip and respects reduced
+  motion.
+
+### Changed
+
+- `MAX_PANES = 6` is now a hard limit for persisted trees, addPane/splitLeaf
+  and drag drops (documented in README and `health().maxPanes`).
+- `window.__dshSplitView.health()["active"]` means "the workspace is rendered
+  and responsive", not "leaf count >= 2" (`panes` reports the tree).
+- `tests/` now runs `smoke.mjs` and a new `safety.mjs` (`npm test`).
+
+### Verified
+
+- Artifact `lib/client.js` SHA256
+  `8306116804f96c358b22a17dea01f44c353bac3da111d2d358a52ecac0d95ba8`
+  (7,935 lines / 414,427 bytes): independently verified on an isolated, real
+  `0.2.1-rc.2` desktop host (`docs/VERIFICATION-2026-10-19.md`), including the
+  final in-pane ask/approval composer-chain inject-face fix (`QuestionFlow`
+  `useQuestionCard`), with **16 smoke + 117 safety assertions green**
+  (`npm test`) and the same commands run by CI (`.github/workflows/ci.yml`).
+  `TESTED_RELEASES` lists `0.2.0-rc.2` and `0.2.1-rc.2`.
+
+### Known limitations / future work
+
+- The stock composer is still re-hosted (single Lexical editor per session
+  contested with the hidden stock composer). 1.6.0 keeps the audited
+  rate-limited breaker and fail-visible hand-off, but this class is
+  architectural; a plugin-owned composer or per-pane iframe isolation is future
+  work (audit M5).
+- **`0.2.1-rc.2` is verified** on the isolated real 0.2.1 desktop host by the
+  release verifier (`docs/VERIFICATION-2026-10-19.md`: geometry activation,
+  pane rendering, factory-seat content, swap/Alt+T/close/resize/reload,
+  safe-mode + corrupted-storage paths, flat heap, no page errors) and is listed
+  in `TESTED_RELEASES` alongside `0.2.0-rc.2`, so `health().testedHost` reports
+  `true` on the user's live host. The composer/editor contention above remains
+  the residual risk; it is contained, not removed.
+- Factory-slot rendering is a guarded reimplementation of the stock outlet on
+  the public host face. Local factory sub-slots (`useFactorySlot`) render their
+  declared fallback rather than a nested local entry; factory content that
+  relies on renderer-private context degrades into the factory's own fallback.
+
+## [1.5.1] - 2026-10-14
+
+Desktop freeze fix, plus render-dispatcher parity for list-kind slots. Both
+defects were found by instrumenting the running desktop app (beacons to a
+local listener + a console relay) and catching the wedge in the act.
+
+### Fixed
+
+- **The root-standard harvest is grow-only.** The harvest seat
+  (`shell.overlay`) is rendered through more than one path, and the desktop
+  shell was measured re-rendering it with an EMPTY standard (harvested face
+  count 6 → 0) while three panes were live. `offerRootStandard` adopted every
+  extraction unconditionally and `publishRootStandard` then pushed the empty
+  kit into the panes: the re-hosted stock components lost `useSessions` /
+  `useSessionStatus` mid-flight and either threw outright (CatalogDropdown:
+  "useSessionStatus is not a function") or desynced their hook list (React
+  `areHookInputsEqual`: "Cannot read properties of undefined (reading
+  'length')"). The resulting update storm — the shell's client-store logging
+  one failed subscriber (React #185, maximum update depth) thousands of times
+  per second — grew the renderer ~2.3 MB/s until the interface froze and the
+  renderer died with "Desktop renderer exited: oom". A later render may now
+  add or refresh a face, but can never remove one or blank it to undefined.
+- **`renderList` hands entries `renderSlot` / `renderSlotChain`, like the
+  other two dispatchers.** v1.5.0's list-kind support routed list slots
+  through `renderList`, which did not attach the render dispatchers;
+  Deliverables (`conversation.chat.turnTail`) calls `props.renderSlot` from
+  inside its row map, so the deliverables row threw "renderSlot is not a
+  function" on every render in panes and stayed hidden behind the boundary.
+
+### Verified
+
+- Live desktop, real profile, persisted 2–3-pane trees, CDP attached.
+  Pre-fix boots reproduced the wedge: renderer pegged at ~3 cores and 1.9 GB,
+  no CDP reply within ~60 s, console flooded with `[client-store] subscriber
+  failed: React error #185`. Post-fix: three cold boots, five sidebar
+  pane-swap clicks, a nested three-pane tree, page reloads and a six-step
+  window-resize sweep — no pane component failures, no boundary fallbacks,
+  responsive throughout, JS heap flat (≤100 MB).
+- Harvest guard probed in the live app: `offerRootStandard({})` and a
+  single-face shrink both leave the six harvested faces intact; a genuinely
+  new face still lands.
+
 ## [1.5.0] - 2026-10-03
 
 Agent Teams + agent-preset (mode selector) compatibility in panes. The
