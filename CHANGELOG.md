@@ -3,6 +3,105 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.8.0] - 2026-12-01
+
+Release for the **DSH 0.2.2 host** (`@deepseek-ai/dsh-desktop 0.2.2-rc.5`, the
+November 2026 desktop build — the plugin had only ever been verified on
+0.2.1-rc.2). Driven by four user reports: a new conversation could not be
+started while the split was up, the app was sometimes resource intensive, and
+a conversation dropped on a pane always grew the tree instead of replacing the
+pane. Everything below was reproduced and verified on the real 0.2.2-rc.5 host
+in an isolated scratch home (`docs/VERIFICATION-2026-12-01.md`). No build step,
+no new dependencies.
+
+### Fixed
+
+- **New conversations work while the split is up.** 0.2.2's New Session
+  *reuses one blank session per workspace*. When the stock main view already
+  showed that blank (the normal state right after launching the app), the
+  action changed nothing observable — no new row, no selection move — so the
+  plugin's root follower never fired and the conversation the user asked for
+  was only rendered by the stock view *under* the overlay. `uiWorkspace.
+  startSession` is now shadowed for the plugin's lifetime (every caller is
+  seen: sidebar button, Ctrl+Alt+N / Ctrl+N, command palette, other plugins)
+  and the action is reconciled into the focused pane: if the main view moves,
+  the new conversation lands there; if it does not move and already shows a
+  blank, that blank is brought forward. The pane's composer takes focus.
+- **Dropping a conversation on the centre of a pane replaces that pane.** The
+  centre drop called `addPane`, which split a NEW pane off the *focused* leaf —
+  so a drop on the right-hand pane grew the tree, and not even beside the pane
+  under the cursor (the README already promised a swap). New
+  `treeStore.replacePane`: the leaf keeps its position and size; when the
+  dropped conversation is already shown by another pane the two panes trade
+  conversations (a tree never holds one session twice). Edge drops still
+  split. The ghost now says "Replace this pane" for a sidebar drag and "Move
+  pane here" for a pane-header drag.
+- **"Split screen paused after a crash" after a perfectly clean restart.** The
+  crash-loop guard read "did not stay up 9 s" as a crash, so reloading or
+  restarting the app within 9 s of a split appearing — or closing the
+  second-to-last pane quickly and reloading later — parked the saved layout in
+  safe mode on the next boot. A page that is alive at unload and a workspace
+  that went inactive with no pane failure on record now count as healthy.
+
+### Added
+
+- **New conversation inside the split** — the pane-header split buttons
+  (⬎ / ⬏) open on a "New conversation" row that opens a brand-new
+  conversation in a NEW pane beside that pane (through the host's own
+  `sessions.create`, so it really is a second new conversation even when a
+  blank is already on screen). The sidebar's New Session keeps opening in the
+  focused pane; the help card documents both.
+
+### Changed — resource use while streaming
+
+Measured on the real 0.2.2-rc.5 host (headless Chromium, 1600×900, main-thread
+time per second of one streaming pane; the stock single view is the reference):
+
+| scenario | 1.7.0 | 1.8.0 | stock view |
+|---|---|---|---|
+| one pane streaming | 52% of a core | **32%** | ~26% |
+| … with the stock view on the same conversation | 55% | **31%** | — |
+| two panes streaming | 55% | **36%** | — |
+| three panes streaming | 57% | **43%** | — |
+| JS heap, three panes streaming | 543 MB | **68 MB** | — |
+
+- **Chat nodes use the host's per-key `useTurnData`.** The node dispatcher
+  overwrote the hook the host already binds (`CHAT_NODE_INJECT`:
+  `turnData.source(key)`) with a whole-session selector of its own, so every
+  token batch re-evaluated that selector once per chat node per pane and
+  re-rendered the nodes — the plugin's single hottest path (~12% of all
+  main-thread time, more than the host's own React work). The plugin's
+  selector is now a fallback for hosts that declare no node inject.
+- **The covered stock column is not rendered twice.** The stock conversation
+  column stays mounted under the overlay and the host keeps rendering it; when
+  its conversation is also a pane, every token batch was styled, laid out and
+  painted twice (about twice the DOM and up to 543 MB of heap). While the
+  split is operational the column is stamped `data-dsv-covered`
+  (`content-visibility: hidden`): its box is unchanged, its contents are
+  skipped. The covered stock controls also stop catching Tab.
+- **Less churn per pane**: the pane frame stores threshold flags instead of
+  the exact pixel size (a divider drag used to rebuild the composer observers
+  and re-render both panes' native stacks every frame), no longer subscribes
+  to the whole session list for one drag check, and the pane body is memoized.
+- **Bounded observers**: the compaction-notice scan is coalesced and rate
+  limited (it scanned every added element of the whole document); the inactive
+  drag bridge measures the conversation column once per drag instead of on
+  every `dragover`.
+- **Caches evict per pane**: the store instances minted for a pane's entries
+  and its derived composer mode were the only caches that grew with each
+  conversation *visited*; they are released when the pane leaves the split.
+
+### Notes
+
+- `0.2.2-rc.5` joins `TESTED_RELEASES`; the informational "not in this
+  build's tested list" note is gone on that host.
+- Not addressed (by design, documented): the stock view still performs its own
+  React work under the overlay (the plugin cannot unmount host UI); the
+  `content-visibility` rule removes its style, layout and paint cost only.
+- Tests: 176 checks (16 smoke + 160 safety), covering the replace-on-drop tree
+  rewrite and store contract, the service shadow/unwind, and the hot-path
+  contracts above.
+
 ## [1.7.0] - 2026-10-20
 
 Follow-up hardening release for DSH 0.2.1-rc.2 driven by four user-reported

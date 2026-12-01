@@ -6,30 +6,29 @@ Split-screen workspace for the DeepSeek Harness web GUI — chat with several
 agents side by side, in panes that look and behave exactly like the stock
 DeepSeek conversation.
 
-## What's new in 1.7.0
+## What's new in 1.8.0
 
-- **Programmatic navigation now follows the split.** `Alt+↑/↓` / `Alt+1‑9` from
-  dsh-session-hotkeys, the stock **New Session** button, agent-team / IM /
-  notification opens and any other `uiWorkspace.openSession()` caller move the
-  root session binding and the focused pane with it — exactly like a sidebar
-  click — instead of silently changing the covered stock view behind the
-  overlay. A restored layout is primed, so it is never yanked at boot.
-- **Pane editors can no longer be permanently orphaned.** The shared
-  per-session Lexical editor used to be reclaimed inside `keydown`/`beforeinput`
-  against a 6-repoints/10 s budget, and the guard then stood down forever after
-  a few ordinary sidebar switches — the visible pane composer became a plain
-  contenteditable (typing painted, Enter/Ctrl+A dead, `/` never opened the
-  command menu) while `health()` stayed green. Repairs are now deferred out of
-  the keystroke, throttled (one per second) rather than stopped, re-armed once
-  stable, and reported through `health().editorRoots`. Ctrl/Cmd+A and the
-  last-resort Enter path repair an orphaned host first.
-- **`/compact` completion is announced.** Native DSH only writes a muted
-  transcript-tail row; a new flow observer shows a short toast — "context
-  compacted" / "compaction did not complete" — in stock and split views.
+Verified on **DSH 0.2.2** (`@deepseek-ai/dsh-desktop 0.2.2-rc.5`, the November
+2026 desktop build) — the previous release had only been exercised on 0.2.1.
 
-Known remaining gap: the compact/TUI composer (Alt+T, or panes shorter than
-~280 px) is the plugin's own single-line textarea and still has no native
-slash-suggestion menu; type `/` in the full composer (Alt+T) for suggestions.
+- **New conversations work while the split is up.** 0.2.2 reuses one blank
+  session per workspace, so "New session" did nothing whenever the stock main
+  view already showed that blank (the normal state right after launch). Every
+  New Session action — sidebar button, **Ctrl+Alt+N** / **Ctrl+N**, command
+  palette, other plugins — now opens the conversation in the **focused pane**
+  with its composer ready, and the ⬎ / ⬏ picker's **New conversation** row
+  opens one in a NEW pane beside the current one.
+- **Drop a conversation on the centre of a pane to replace it.** Edge drops
+  still split; the centre drop used to grow the tree with another pane. If the
+  dropped conversation is already on screen elsewhere, the two panes trade.
+- **About half the CPU and a fraction of the memory while agents stream.**
+  Chat nodes use the host's own per-key turn-data hook instead of one
+  whole-session subscription per node, and the stock column hidden under the
+  overlay is no longer styled, laid out and painted a second time. On the real
+  0.2.2 host: one streaming pane 52% → 32% of a core (the stock single view is
+  ~26%); three panes streaming 543 MB → 68 MB of heap. See *Performance*.
+- **No more false "paused after a crash".** Restarting the app within 9
+  seconds of a split appearing used to park the saved layout in safe mode.
 
 ## Keyboard shortcuts
 
@@ -51,9 +50,16 @@ Option+Shift+Arrows).
   are two panes and steps aside again when the second-to-last pane closes.
 - **Split any pane** — drag a conversation from the DeepSeek sidebar onto a
   pane edge (left / right / top / bottom) to split it there, or drop it in
-  the center to swap that pane's conversation. With the split still off,
-  dragging a conversation onto the conversation column starts the split: a
-  ghost previews the target half, edge drops split in that direction.
+  the centre to **replace** that pane's conversation (if the conversation is
+  already shown by another pane, the two panes trade). With the split still
+  off, dragging a conversation onto the conversation column starts the split:
+  a ghost previews the target half, edge drops split in that direction, a
+  centre drop opens the second pane beside the current one. Drag a pane's
+  title bar onto another pane to rearrange.
+- **Start a conversation without leaving the split** — the stock **New
+  session** button and its shortcut open in the focused pane; the pane
+  header's ⬎ / ⬏ picker has a **New conversation** row that opens a new
+  conversation in a new pane beside it.
 - **Native look, light & dark** — panes render with the stock DeepSeek
   styles, theme variables and primitives: user bubbles, Think rows, tool
   rows, the streaming shimmer, the rounded composer card.
@@ -99,14 +105,15 @@ Option+Shift+Arrows).
 1. Install the plugin and restart `dsh web` — nothing changes until you
    actually split: one conversation looks and behaves exactly like stock.
 2. Drag a conversation from the sidebar onto the conversation column to
-   start a split (or drop it on a pane edge once you already have panes).
+   start a split (or drop it on a pane edge once you already have panes;
+   drop it in the middle of a pane to replace that pane's conversation).
 3. Click a conversation in the sidebar to load it into the focused pane.
 4. Use the pane header's split buttons (⬎ / ⬏) for more panes, ✕ to close,
    and drag the dividers between panes to resize. The **?** button (and the
    one-time tip card) lists the shortcuts and how to disable split view.
 5. Press **Alt+T** to try the compact TUI composer.
 
-## Safety, recovery and diagnostics (1.7.0)
+## Safety, recovery and diagnostics (1.8.0)
 
 The plugin is built so that a failing pane can never take the host down with
 it. Everything below is available without devtools-only tricks; all state is
@@ -138,7 +145,9 @@ auto-activate the saved layout:
 Repeated render failures (3 boundary catches in ~20 s) also switch to safe mode
 automatically, and a workspace-level crash does so immediately. A failing pane
 body is isolated with its own *Retry* card — the other panes keep streaming.
-A changed plugin release resets the crash guard automatically.
+A changed plugin release resets the crash guard automatically. A clean exit
+counts as healthy too: reloading or restarting the app within the 9 seconds
+does not pause the saved layout.
 
 **Diagnostics API** — `window.__dshSplitView`:
 
@@ -157,8 +166,9 @@ true persisted tree state even while safe mode/geometry keeps it off screen.
 
 **Tested host versions** — the plugin reads
 `window.__DSH_BOOT__?.release?.version` and compares it against a
-`TESTED_RELEASES` list (currently `0.2.0-rc.2` and `0.2.1-rc.2` — the build is
-verified on the user's live `0.2.1-rc.2` host). An untested release logs ONE
+`TESTED_RELEASES` list (currently `0.2.0-rc.2`, `0.2.1-rc.2` and `0.2.2-rc.5` —
+the build is verified on the real `0.2.2-rc.5` desktop host, see
+`docs/VERIFICATION-2026-12-01.md`). An untested release logs ONE
 info note and shows up in `health().testedHost` — activation is never blocked
 by the check; the crash loop guard is the protection.
 
@@ -168,6 +178,29 @@ UI strings are localized (EN/ZH). The split-only contract is unchanged: with
 fewer than two panes the plugin renders nothing over the stock UI — its only
 chrome is the small fixed chip while safe mode/geometry keeps a saved split
 inactive.
+
+## Performance (1.8.0)
+
+The split is idle-cheap (no observers, timers or polling while fewer than two
+panes exist) and, since 1.8.0, costs about as much as the stock single view
+while agents stream. Measured on the real 0.2.2-rc.5 host in an isolated
+scratch home (headless Chromium, 1600×900, CDP main-thread time per second):
+
+| scenario | 1.7.0 | 1.8.0 |
+|---|---|---|
+| idle, 2–3 panes | ≤0.1% of a core | ≤0.4% |
+| one pane streaming | 52% | **32%** (stock single view: ~26%) |
+| one pane streaming, stock view on the same conversation | 55% | **31%** |
+| two / three panes streaming | 55% / 57% | **36% / 43%** |
+| JS heap, three panes streaming | 543 MB | **68 MB** |
+
+What changed: chat nodes subscribe through the host's per-key turn-data hook
+(no whole-session selector per node per token batch); the stock column covered
+by the overlay is stamped `data-dsv-covered` so its contents are not rendered a
+second time; pane frames only re-render their native stack when a threshold is
+crossed; the document-wide notice scan and the inactive drag bridge are rate
+limited; per-pane caches are released when a pane closes. The stock view still
+does its own React work under the overlay (the plugin cannot unmount host UI).
 
 ## Robustness notes (1.4.0)
 

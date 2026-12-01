@@ -1,4 +1,4 @@
-// dsh-split-screen 1.7.0 safety-layer + geometry regression tests.
+// dsh-split-screen 1.8.0 safety-layer + geometry regression tests.
 //
 // Runs the client bundle in a sandboxed stub environment WITHOUT touching any
 // dsh profile or the real desktop app. Covers the new surfaces that have no
@@ -26,7 +26,7 @@ const bundle = readFileSync(join(root, "lib", "client.js"), "utf8");
 const TREE_KEY = "dsh.split-view.tree.v1";
 const ENABLED_KEY = "dsh.split-view.enabled.v1";
 const HEALTH_KEY = "dsh.split-view.health.v1";
-const PLUGIN_VERSION = "1.7.0";
+const PLUGIN_VERSION = "1.8.0";
 
 let failures = 0;
 function check(name, condition, detail) {
@@ -168,6 +168,7 @@ function makeHarness(options) {
         return { inject: (key, register) => registrations.push({ key, register }) };
       }
       if (name === "sessions") return opts.sessions !== undefined ? opts.sessions : {};
+      if (name === "uiWorkspace") return opts.uiWorkspace;
       return undefined;
     },
     effect(fn) {
@@ -421,6 +422,135 @@ function scenarioNormalizeTree() {
   check("deeply nested payloads stay capped", deepResult === null || leafIdsOf(deepResult, []).length <= 6);
 }
 
+function scenarioReplacePaneDrop() {
+  console.log("scenario: centre drop replaces a pane's conversation (1.8.0)");
+  const test = makeHarness().window.__dshSplitView.__test;
+
+  // ---- PURE tree rewrite -------------------------------------------------
+  const tree = {
+    t: "split", sid: "sp1", dir: "h", sizes: [0.3, 0.7],
+    kids: [
+      { t: "leaf", id: "a" },
+      { t: "split", sid: "sp2", dir: "v", sizes: [0.4, 0.6], kids: [{ t: "leaf", id: "b" }, { t: "leaf", id: "c" }] },
+    ],
+  };
+  const frozen = JSON.stringify(tree);
+  const replaced = test.replacePaneTree(tree, "b", "d");
+  check("leaf id is swapped in place", JSON.stringify(leafIdsOf(replaced, [])) === JSON.stringify(["a", "d", "c"]), JSON.stringify(replaced));
+  check("tree shape and sizes are kept (no new pane)",
+    replaced.kids.length === 2 && replaced.kids[1].t === "split" && replaced.kids[1].dir === "v"
+    && JSON.stringify(replaced.sizes) === JSON.stringify([0.3, 0.7])
+    && JSON.stringify(replaced.kids[1].sizes) === JSON.stringify([0.4, 0.6]), JSON.stringify(replaced));
+  check("replacePaneTree is pure (input not mutated)", JSON.stringify(tree) === frozen);
+  check("untouched sibling keeps its object identity", replaced.kids[0] === tree.kids[0] && replaced.kids[1].kids[1] === tree.kids[1].kids[1]);
+
+  const swapped = test.replacePaneTree(tree, "a", "c"); // c is already the third pane
+  check("a conversation already shown by another pane TRADES panes",
+    JSON.stringify(leafIdsOf(swapped, [])) === JSON.stringify(["c", "b", "a"]), JSON.stringify(swapped));
+  check("the trade leaves no duplicate session", new Set(leafIdsOf(swapped, [])).size === 3);
+  check("the traded tree survives load validation untouched", JSON.stringify(leafIdsOf(test.normalizeTree(swapped), [])) === JSON.stringify(["c", "b", "a"]));
+  check("swap placeholder never survives inside the tree", JSON.stringify(swapped).indexOf("dsv-swap") === -1 && JSON.stringify(swapped).indexOf("\u0000") === -1);
+
+  check("an unknown leaf returns the same root", test.replacePaneTree(tree, "zz", "d") === tree);
+  check("replacing a pane with its own conversation is a no-op", test.replacePaneTree(tree, "b", "b") === tree);
+  check("a null tree is tolerated", test.replacePaneTree(null, "a", "b") === null);
+
+  // ---- the store (commit → persistence) -----------------------------------
+  const harness = makeHarness();
+  const st = harness.window.__dshSplitView.__test;
+  st.storeAddPane("a");
+  st.storeSplitLeaf("a", "h", "b", "after");
+  st.storeSplitLeaf("b", "v", "c", "after");
+  let state = st.storeState();
+  check("store built [a | (b / c)]", JSON.stringify(leafIdsOf(state.root, [])) === JSON.stringify(["a", "b", "c"]), JSON.stringify(state.root));
+  st.storeReplacePane("b", "d");
+  state = st.storeState();
+  check("store: centre drop replaced the pane without growing the tree",
+    JSON.stringify(leafIdsOf(state.root, [])) === JSON.stringify(["a", "d", "c"]), JSON.stringify(state.root));
+  check("store: the replaced pane keeps its nested position", state.root.kids[1].t === "split" && state.root.kids[1].kids[0].id === "d");
+  check("store: focus follows the dropped conversation", state.focus === "d", String(state.focus));
+  const persisted = JSON.parse(harness.window.localStorage.getItem(TREE_KEY));
+  check("store: the replacement is persisted", JSON.stringify(leafIdsOf(persisted.root, [])) === JSON.stringify(["a", "d", "c"]));
+  st.storeReplacePane("a", "d"); // d is already on screen: trade with a
+  state = st.storeState();
+  check("store: dropping a conversation that is already a pane trades panes",
+    JSON.stringify(leafIdsOf(state.root, [])) === JSON.stringify(["d", "a", "c"]), JSON.stringify(state.root));
+  check("store: no session is on screen twice after the trade", new Set(leafIdsOf(state.root, [])).size === 3);
+  st.storeReplacePane("no-such-pane", "e");
+  state = st.storeState();
+  check("store: an unknown target leaf falls back to adding a pane", leafIdsOf(state.root, []).includes("e"));
+  st.storeReplacePane("e", "not a valid id");
+  check("store: an invalid session id changes nothing", leafIdsOf(st.storeState().root, []).includes("e"));
+
+  // ---- drop zones + ghost label --------------------------------------------
+  const rect = { left: 0, top: 0, width: 600, height: 400 };
+  const centre = test.zoneFor(rect, 300, 200);
+  check("zoneFor: the pane centre is the replace/move zone", centre.zone === null && centre.dir === null);
+  check("zoneFor: left edge splits before", test.zoneFor(rect, 5, 200).zone.dir === "h" && test.zoneFor(rect, 5, 200).zone.side === "before");
+  check("zoneFor: right edge splits after", test.zoneFor(rect, 595, 200).zone.dir === "h" && test.zoneFor(rect, 595, 200).zone.side === "after");
+  check("zoneFor: top/bottom edges split vertically", test.zoneFor(rect, 300, 5).zone.dir === "v" && test.zoneFor(rect, 300, 395).zone.side === "after");
+  check("dropZoneLabel: sidebar drag centre says replace", test.dropZoneLabel(null, false) === "dropReplace");
+  check("dropZoneLabel: pane-header drag centre says move", test.dropZoneLabel(null, true) === "dropMove");
+  check("dropZoneLabel: edge hits keep their direction label", test.dropZoneLabel(test.zoneFor(rect, 5, 200), false) === "dropSplitLeft");
+
+  const en = makeHarness().window.__dshSplitView.help();
+  check("help text documents replace-on-centre and the new-conversation entry",
+    /centre of a pane to replace/i.test(JSON.stringify(en)) && /New conversation/i.test(JSON.stringify(en)));
+}
+
+function scenarioNewSessionBridge() {
+  console.log("scenario: New Session bridge + 1.8.0 hot-path contracts");
+  // A stock-like service: startSession lives on the PROTOTYPE.
+  let stockCalls = 0;
+  class FakeWorkspace {
+    startSession() { stockCalls += 1; return "stock-result"; }
+  }
+  const service = new FakeWorkspace();
+  const harness = makeHarness({ uiWorkspace: service });
+  const ownBefore = Object.prototype.hasOwnProperty.call(service, "startSession");
+  harness.moduleExports.apply(harness.ctx);
+  const shadowed = Object.prototype.hasOwnProperty.call(service, "startSession");
+  const first = service.startSession();
+  const second = service.startSession("ws-1", { prompt: "x" });
+  const stockCallsAfterTwo = stockCalls;
+  harness.disposeAll();
+  const ownAfterDispose = Object.prototype.hasOwnProperty.call(service, "startSession");
+  const afterDispose = service.startSession();
+  check("uiWorkspace.startSession starts on the prototype", ownBefore === false);
+  check("apply() shadows uiWorkspace.startSession with an own property", shadowed === true);
+  check("the shadow forwards to the stock method and returns its result", first === "stock-result" && second === "stock-result" && stockCallsAfterTwo === 2, String(stockCallsAfterTwo));
+  check("plugin dispose removes the shadow (prototype method is back)", ownAfterDispose === false && afterDispose === "stock-result");
+  check("a New Session action with no operational split is harmless (no tree, no throw)",
+    JSON.parse(JSON.stringify(harness.window.localStorage.getItem(TREE_KEY))) === null);
+
+  // A host without the service must not break apply().
+  const bare = makeHarness();
+  let applyThrew = false;
+  try { bare.moduleExports.apply(bare.ctx); bare.disposeAll(); } catch { applyThrew = true; }
+  check("apply() is fine without uiWorkspace", applyThrew === false);
+
+  // ---- hot-path contracts (pins for the measured fixes) ---------------------
+  check("chat nodes keep the host's per-key useTurnData (plugin selector is fallback-only)",
+    bundle.indexOf('let useTurnData = props.useTurnData;') !== -1
+    && bundle.indexOf('if (typeof useTurnData !== "function") {') !== -1
+    && bundle.indexOf('props.useTurnData = useTurnData;') > bundle.indexOf('if (typeof useTurnData !== "function") {'));
+  check("the covered stock column is hidden by stylesheet", bundle.indexOf("[data-dsv-covered] { content-visibility: hidden; }") !== -1);
+  check("the covered-column stamp is released on deactivation and plugin unload",
+    bundle.split("stampCoveredColumn(false);").length - 1 === 2);
+  check("the compaction-notice scan is rate limited", bundle.indexOf("const COMPACTION_SCAN_MIN_MS = 150;") !== -1
+    && bundle.indexOf("window.requestAnimationFrame(flush)") !== -1);
+  check("a clean exit counts as healthy (pagehide + clean deactivation)",
+    bundle.indexOf('window.addEventListener("pagehide", onPageHide);') !== -1
+    && bundle.indexOf("treeStore.isActive() === false) markHealthy();") !== -1);
+  check("the pane frame no longer subscribes to the whole session list",
+    bundle.indexOf("const sessions = useSessionsList();\n      // pane geometry") === -1);
+  check("the inactive drag bridge measures the column once per drag",
+    bundle.indexOf("const rect = bridgeRect !== null ? bridgeRect : (bridgeRect = columnRect());") !== -1);
+  check("closed panes evict their minted stores", bundle.indexOf('byScope.delete("session-" + sessionId);') !== -1);
+  check("locale has the new drop / picker strings in EN and ZH",
+    ["dropReplace", "dropOpenSide", "pickerNew", "pickerNewHint"].every((key) => bundle.split(key + ":").length - 1 === 2));
+}
+
 function scenarioCorruptTree() {
   console.log("scenario: corrupt persisted tree is discarded and cleared");
   const harness = makeHarness({ rawTree: "{this is not json" });
@@ -562,8 +692,8 @@ function scenarioDiagnostics() {
   const liveHealth = liveHost.window.__dshSplitView.health();
   check("health() flags the verified live host 0.2.1-rc.2 as tested", liveHealth.testedHost === true, JSON.stringify(liveHealth.hostRelease));
   check("no untested-host note on the verified 0.2.1-rc.2", liveHost.noteText().indexOf("not in this build's tested list") === -1);
-  check("TESTED_RELEASES contains both verified hosts",
-    JSON.stringify(liveHealth.testedReleases) === JSON.stringify(["0.2.0-rc.2", "0.2.1-rc.2"]),
+  check("TESTED_RELEASES contains the verified hosts (0.2.0, 0.2.1 and the 0.2.2-rc.5 desktop build)",
+    JSON.stringify(liveHealth.testedReleases) === JSON.stringify(["0.2.0-rc.2", "0.2.1-rc.2", "0.2.2-rc.5"]),
     JSON.stringify(liveHealth.testedReleases));
 
   const help = api.help();
@@ -801,6 +931,8 @@ scenarioGeometry021();
 scenarioGeometry020();
 scenarioGeometryBottomRow();
 scenarioNormalizeTree();
+scenarioReplacePaneDrop();
+scenarioNewSessionBridge();
 scenarioCorruptTree();
 scenarioDuplicateTree();
 scenarioOversizedTree();
